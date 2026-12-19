@@ -36,6 +36,8 @@ history.json
 *.heapsnapshot
 *.safetensors
 native/
+*.tsbuildinfo
+.docker/
 hardware-profile.json
 hardware-scan.json
 device-profile.json

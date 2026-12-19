@@ -5,6 +5,9 @@ import { randomUUID, createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { ProjectFiles } from './project.mjs';
 import { AgentRunner, makeTask } from './agents.mjs';
+import { pendingChanges } from './task-context.mjs';
+import { initTeam, updateTeam } from './team.mjs';
+import { assistantRequest, cleanSuggestion } from './prompt-assistant.mjs';
 import { chatContext, validResponseLimit } from './chat-context.mjs';
 import { DEFAULT_TASK_BUDGET, TaskLimitError, validTaskTurns, validTaskMinutes } from './task-budget.mjs';
 import { LocalRuntime } from './runtime.mjs';
@@ -13,6 +16,7 @@ import { scanHardware } from './hardware.mjs';
 import { previewGGUF } from './model-preview.mjs';
 import { quantizationName } from '../shared/model-compatibility.mjs';
 import { catalogMetrics } from '../shared/model-catalog.mjs';
+import { runComparison, runtimeMemory } from './lab.mjs';
 
 export const DEFAULT_SETTINGS = {
   model: '', temperature: 0.65, maxTokens: -1, offline: true, contextTokens: 16384, acceleration: 'auto',
@@ -134,7 +138,79 @@ export class AirloService {
       }
       this.state.modelMigrationDone = true;
     }
+    initTeam(this.state);
+    this.scheduleTimer = setInterval(() => this.tickSchedules().catch(() => {}), 15000);
+    this.scheduleTimer.unref?.();
     await this.save(); return this.snapshot();
+  }
+  async teamUpdate({ action, item }) {
+    if (action === 'bot' && item?.remove) {
+      if (this.activeChat || this.activeTask || this.reviewing || this.promptController) throw new Error('Finish current work before removing a bot.');
+      if (!initTeam(this.state).bots.some(b => b.id === item.id)) throw new Error('Bot not found.');
+    }
+    updateTeam(initTeam(this.state), action, item);
+    if (action === 'bot' && item?.remove) {
+      // Keep saved work reachable under the primary bot.
+      for (const c of this.state.conversations) {
+        if (c.botId === item.id) c.botId = 'lead';
+        if (c.members) c.members = [...new Set(c.members.filter(id => id !== item.id).concat(c.botId || 'lead'))];
+      }
+      for (const t of this.state.tasks) if (t.botId === item.id) t.botId = 'lead';
+    }
+    await this.save(); this.changed(); return this.snapshot();
+  }
+  async improvePrompt(input) {
+    const request = assistantRequest(input);
+    if (this.activeChat || this.activeTask || this.reviewing || this.promptController || this.labController) throw new Error('Wait for current work to finish.');
+    const controller = new AbortController();
+    this.promptController = controller;
+    try {
+      const response = await this.runtime.fetch('/v1/chat/completions', {
+        method: 'POST', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]),
+        body: JSON.stringify({ ...request, model: this.state.settings.model })
+      });
+      return cleanSuggestion(await response.json());
+    } finally { this.promptController = null; }
+  }
+  async compareLab(input) {
+    if (this.activeChat || this.activeTask || this.reviewing || this.promptController || this.labController) throw new Error('Wait for current work to finish.');
+    const controller = new AbortController(), original = this.state.settings.model;
+    this.labController = controller;
+    try {
+      const result = await runComparison(input, {
+        team: initTeam(this.state), models: this.state.models, selectedModel: original, signal: controller.signal,
+        memory: () => runtimeMemory(this.runtime.child?.pid),
+        load: async key => { const model = this.state.models.find(m => m.key === key); if (!model) throw new Error('Local model not found.'); await this.runtime.load(model, this.state.settings); },
+        complete: async (body, signal) => (await this.runtime.fetch('/v1/chat/completions', { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(300000)]), body: JSON.stringify(body) })).json()
+      });
+      this.state.labRuns ||= []; this.state.labRuns.unshift(result); this.state.labRuns = this.state.labRuns.slice(0, 20);
+      await this.save(); this.changed(); return result;
+    } finally {
+      const model = this.state.models.find(m => m.key === original);
+      if (model) { try { await this.runtime.load(model, this.state.settings); } catch { this.emit({ type: 'engine' }); } }
+      this.labController = null;
+    }
+  }
+  cancelLab() { this.labController?.abort(); }
+  async resumeRecorded({ taskId, eventId }) {
+    if (this.activeTask || this.activeChat || this.reviewing || this.promptController || this.labController) throw new Error('Wait for current work to finish.');
+    const task = this.state.tasks.find(t => t.id === taskId);
+    const event = task && [...task.runs || [], task].flatMap(r => r.events || []).find(e => e.id === eventId);
+    if (!event) throw new Error('Recorded step not found.');
+    return this.startTask({ botId: task.botId || 'lead', goal: 'Continue this objective: ' + (task.objective || task.goal).slice(0, 2200) + '\nResume from this recorded step: ' + (event.type + ': ' + event.detail).slice(0, 1200) + '\nInspect current files before proposing changes. Existing files have not been rewound.' });
+  }
+  cancelPrompt() { this.promptController?.abort(); }
+  async runWorkflow(id) {
+    const workflow = initTeam(this.state).workflows.find(w => w.id === id);
+    if (!workflow) throw new Error('Workflow not found.');
+    return this.startTask({ goal: workflow.goal, botId: workflow.botId || 'lead' });
+  }
+  async tickSchedules() {
+    if (this.activeTask || this.activeChat || this.reviewing || !this.state.project || !this.runtime.modelKey) return;
+    const schedule = initTeam(this.state).schedules.find(s => s.enabled && s.nextAt <= Date.now());
+    if (!schedule) return;
+    schedule.nextAt = Date.now() + schedule.minutes * 60000;
+    await this.save(); this.changed(); await this.runWorkflow(schedule.workflowId);
   }
   snapshot() { return structuredClone({ ...this.state, hardwareProfile: this.state.settings.hardwareRecommendations ? this.hardwareProfile : null, hardwareScanning: !!this.hardwareScan, dataDir: this.dataDir, modelDir: this.modelDir, endpoint: 'Bundled llama.cpp · local only', activeChat: this.activeChat?.conversationId || null, activeTask: this.activeTask?.id || null, reviewing: this.reviewing }); }
   save() {
@@ -205,7 +281,7 @@ export class AirloService {
   }
   async startRuntime() { return this.loadModel(this.state.settings.model); }
   async loadModel(key) {
-    if (this.activeChat || this.activeTask) throw new Error('Stop the current work before changing models.');
+    if (this.activeChat || this.activeTask || this.promptController || this.labController) throw new Error('Stop the current work before changing models.');
     const model = this.state.models.find(m => m.key === key);
     if (!model) throw new Error('Add a local GGUF in the Model library first.');
     await this.runtime.load(model, this.state.settings);
@@ -216,8 +292,9 @@ export class AirloService {
     if (this.runtime.modelKey === key) await this.runtime.stop();
     return this.status();
   }
-  async newConversation() {
-    const c = { id: randomUUID(), title: 'New conversation', createdAt: now(), updatedAt: now(), messages: [] };
+  async newConversation({ botId = 'lead' } = {}) {
+    if (!initTeam(this.state).bots.some(b => b.id === botId)) throw new Error('Bot not found.');
+    const c = { id: randomUUID(), botId, members: [botId], title: 'New conversation', createdAt: now(), updatedAt: now(), messages: [] };
     this.state.conversations.unshift(c); await this.save(); this.changed(); return c.id;
   }
   async deleteConversation(id) {
@@ -225,6 +302,13 @@ export class AirloService {
     this.state.conversations = this.state.conversations.filter(c => c.id !== id);
     delete this.state.workspace.drafts['chat:' + id];
     if (this.state.workspace.selected === 'chat:' + id) this.state.workspace.selected = 'new:chat';
+    await this.save(); this.changed();
+  }
+  async addConversationBot({ conversationId, botId }) {
+    const c = this.state.conversations.find(c => c.id === conversationId);
+    if (!c || !initTeam(this.state).bots.some(b => b.id === botId)) throw new Error('Conversation or bot not found.');
+    if (this.activeChat?.conversationId === conversationId) throw new Error('Wait for the response to finish.');
+    c.members = [...new Set([...(c.members || [c.botId || 'lead']), botId])];
     await this.save(); this.changed();
   }
   async workspace(patch) {
@@ -243,6 +327,8 @@ export class AirloService {
     await this.save(); return structuredClone(next);
   }
   async send({ conversationId, content }) {
+    if (this.labController) throw new Error('Wait for the local comparison to finish.');
+    if (this.promptController) throw new Error('Wait for the prompt suggestion or cancel it first.');
     if (this.activeTask) throw new Error('Wait for the project task or stop it before starting a chat response.');
     if (this.activeChat) throw new Error('A response is already running. Stop it or wait for it to finish.');
     if (typeof content !== 'string' || !content.trim() || content.length > 24000) throw new Error('Enter a message under 24,000 characters.');
@@ -252,7 +338,8 @@ export class AirloService {
     this.activeChat = { conversationId, controller };
     if (!c.messages.length) c.title = content.trim().slice(0, 48);
     c.messages.push({ id: randomUUID(), role: 'user', content: content.trim(), createdAt: now(), status: 'complete' });
-    const answer = { id: randomUUID(), role: 'assistant', content: '', reasoning: '', createdAt: now(), status: 'streaming', model: this.state.settings.model };
+    const mentioned = initTeam(this.state).bots.find(b => (c.members || []).includes(b.id) && content.toLowerCase().includes('@' + b.name.toLowerCase()));
+    const answer = { id: randomUUID(), botId: mentioned?.id || c.botId || 'lead', role: 'assistant', content: '', reasoning: '', createdAt: now(), status: 'streaming', model: this.state.settings.model };
     c.messages.push(answer); c.updatedAt = now();
     await this.save(); this.changed();
     this.chatPromise = this.generate(c, answer, controller).catch(e => this.emit({ type: 'error', message: cleanError(e) }));
@@ -263,7 +350,8 @@ export class AirloService {
     try {
       // Only the owned, authenticated loopback process receives conversation data.
       const s = { ...this.state.settings };
-      const context = chatContext(c, answer.id, s.systemPrompt, Math.min(48000, Math.max(4000, s.contextTokens * 2 - 6000)));
+      const bot = initTeam(this.state).bots.find(b => b.id === (answer.botId || c.botId || 'lead'));
+      const context = chatContext(c, answer.id, s.systemPrompt + '\n' + (bot?.instructions || '') + '\n' + initTeam(this.state).memories.map(m => m.text).join('\n'), Math.min(48000, Math.max(4000, s.contextTokens * 2 - 6000)));
       answer.omittedMessages = context.omitted;
       answer.responseLimit = s.maxTokens;
       const response = await this.runtime.fetch('/v1/chat/completions', {
@@ -294,8 +382,8 @@ export class AirloService {
     this.state.project = { name: path.basename(files.root), path: files.root };
     await this.save(); this.changed(); return this.snapshot();
   }
-  async startTask({ goal, taskId }) {
-    if (this.activeTask || this.activeChat || this.reviewing) throw new Error('Wait for the current work or stop it first.');
+  async startTask({ goal, taskId, botId }) {
+    if (this.activeTask || this.activeChat || this.reviewing || this.promptController || this.labController) throw new Error('Wait for the current work or stop it first.');
     if (!this.state.project && !taskId) throw new Error('Choose a project folder first.');
     if (typeof goal !== 'string' || !goal.trim() || goal.length > 4000) throw new Error('Enter a task of 1–4000 characters.');
     if (!this.options.agentRequest && this.state.settings.contextTokens < 8192) throw new Error('Project tools need at least 8,192 context tokens. Increase the local context in Settings.');
@@ -305,6 +393,9 @@ export class AirloService {
     await ProjectFiles.open(project.path);
     if (this.activeTask || this.activeChat || this.reviewing || this.runtime.loading) throw new Error('Wait for the current work or model loading to finish.');
     const fresh = makeTask(goal.trim(), project, this.state.settings.model, { maxTurns: this.state.settings.taskMaxTurns, maxMinutes: this.state.settings.taskMaxMinutes });
+    fresh.botId = botId || task?.botId || 'lead';
+    const team = initTeam(this.state);
+    fresh.teamInstructions = [team.bots.find(b => b.id === fresh.botId)?.instructions || '', ...team.memories.map(m => m.text)].join('\n');
     fresh.contextTokens = this.state.settings.contextTokens;
     if (task) {
       const { runs = [], ...previous } = task;
@@ -353,12 +444,23 @@ export class AirloService {
     if (this.activeTask?.id === id || this.reviewing) throw new Error('Stop this task and finish the file review before deleting it.');
     this.state.tasks = this.state.tasks.filter(t => t.id !== id);
     delete this.state.workspace.drafts['task:' + id];
-    if (this.state.workspace.selected === 'task:' + id) this.state.workspace.selected = 'new:task';
+    if (this.state.workspace.selected === 'task:' + id) this.state.workspace.selected = 'new:chat';
     await this.save(); this.changed();
   }
-  async reviewChange({ taskId, proposalId, decision }) {
-    if (this.activeTask || this.reviewing) throw new Error('Wait for the task or current file review to finish.');
+  async reviewChange({ taskId, proposalId, decision, deferResume = false }) {
+    if (this.reviewing) throw new Error('A file review is already in progress.');
     if (!['apply', 'reject', 'undo'].includes(decision)) throw new Error('Invalid review decision.');
+    const candidate = this.state.tasks.find(t => t.id === taskId);
+    const pendingProposal = candidate && [...candidate.runs || [], candidate].flatMap(r => r.proposals).find(p => p.id === proposalId);
+    if (!pendingProposal || pendingProposal.status !== (decision === 'undo' ? 'applied' : 'pending')) throw new Error('This proposal is no longer awaiting review or undo.');
+    if (this.activeTask) {
+      if (this.activeTask.id !== taskId) throw new Error('Another project task is running.');
+      candidate.resumeAfterReview = true;
+      this.activeTask.controller.abort(new Error('Review requested'));
+      // Freeze the proposals before applying a reviewed change.
+      await this.stopTask(taskId);
+      if (this.activeTask || this.reviewing) throw new Error('Another action is in progress. Try again.');
+    }
     const task = this.state.tasks.find(t => t.id === taskId), run = task && [...task.runs || [], task].find(r => r.proposals.some(p => p.id === proposalId)), proposal = run?.proposals.find(p => p.id === proposalId);
     if (!proposal || proposal.status !== (decision === 'undo' ? 'applied' : 'pending')) throw new Error('This proposal is no longer awaiting review or undo.');
     this.reviewing = true;
@@ -379,7 +481,33 @@ export class AirloService {
       if (['awaiting_review', 'applied', 'reviewed', 'reverted'].includes(run.status)) run.status = run.proposals.some(p => p.status === 'pending') ? 'awaiting_review' : run.proposals.some(p => p.status === 'applied') ? 'applied' : run.proposals.some(p => p.status === 'undone') ? 'reverted' : 'reviewed';
       task.updatedAt = now();
     } finally { this.reviewing = false; await this.save(); this.changed(); }
+    if (!deferResume && decision !== 'undo' && !this.activeTask && !this.activeChat && !this.reviewing && !pendingChanges(task).length && (task.resumeAfterReview || task.reviewPaused)) {
+      task.resumeAfterReview = false;
+      try {
+        await this.startTask({ taskId, goal: 'Continue the previous task using the saved findings and applied changes. Inspect the project and finish the original objective. Do not repeat changes already applied.' });
+      } catch (error) {
+        task.error = 'Changes were applied. Continue saved work to resume: ' + cleanError(error);
+        await this.save(); this.changed();
+      }
+    }
     return this.snapshot();
+  }
+  async applyPending({ taskId }) {
+    const task = this.state.tasks.find(t => t.id === taskId);
+    if (!task) throw new Error('Task not found.');
+    const pending = pendingChanges(task).sort((a, b) => Number(b.operation === 'mkdir') - Number(a.operation === 'mkdir') || a.path.split('/').length - b.path.split('/').length);
+    const failures = [];
+    for (const proposal of pending) {
+      try { await this.reviewChange({ taskId, proposalId: proposal.id, decision: 'apply', deferResume: true }); }
+      catch (error) { failures.push(proposal.path + ': ' + cleanError(error)); }
+    }
+    if (!failures.length && !pendingChanges(task).length && (task.resumeAfterReview || task.reviewPaused)) {
+      task.resumeAfterReview = false;
+      try { await this.startTask({ taskId, goal: 'Continue the previous task using the saved findings and applied changes. Inspect the project and finish the original objective. Do not repeat changes already applied.' }); }
+      catch (error) { failures.push('Could not resume: ' + cleanError(error)); }
+    }
+    await this.save(); this.changed();
+    return { failures };
   }
   requireOnline() { if (this.state.settings.offline) throw new Error('Offline mode is on. Disable it to browse or download from Hugging Face. Chat remains local in either mode.'); }
   async searchModels(query) {
@@ -499,5 +627,5 @@ export class AirloService {
     await this.registerModel(safeModelPath(this.modelDir, d.repo, d.filename));
     d.imported = true; d.importError = null; await this.save(); this.changed();
   }
-  async shutdown() { this.clearHardware(); for (const request of this.previewRequests) request.abort(); this.stopChat(); this.activeTask?.controller.abort(); for (const job of this.downloadJobs.values()) job.abort(); await this.runtime.stop(); await Promise.all([this.agentPromise, this.chatPromise]); await this.save(); }
+  async shutdown() { clearInterval(this.scheduleTimer); this.clearHardware(); this.cancelPrompt(); this.cancelLab(); for (const request of this.previewRequests) request.abort(); this.stopChat(); this.activeTask?.controller.abort(); for (const job of this.downloadJobs.values()) job.abort(); await this.runtime.stop(); await Promise.all([this.agentPromise, this.chatPromise]); await this.save(); }
 }

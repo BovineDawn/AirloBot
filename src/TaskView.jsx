@@ -1,6 +1,7 @@
 import React from 'react';
-import { Bot, Check, ChevronRight, FileText, GitPullRequest, Users, X } from 'lucide-react';
-import { api, RichText, Robot } from './ui.jsx';
+import { FileText } from 'lucide-react';
+import { api, RichText } from './ui.jsx';
+import { BotAvatar } from './BotAppearance.jsx';
 
 function ChangePreview({ before, after }) {
   const oldLines = before === null ? [] : before.split('\n'), newLines = after.split('\n');
@@ -13,50 +14,37 @@ function ChangePreview({ before, after }) {
     {(removed.length > 40 || added.length > 40) && <p className="small muted">Preview shortened. Expand the full file below to review everything.</p>}</div>;
 }
 
-const labels = { completed: 'Investigation finished', awaiting_review: 'Changes ready for review', needs_input: 'Awaiting your direction', needs_attention: 'Needs attention', applied: 'Changes applied', reviewed: 'Review finished', reverted: 'Changes undone', cancelled: 'Stopped', interrupted: 'Interrupted', limited: 'Work limit reached' };
 const actionLabels = { list_files: 'Browsing', read_file: 'Reading', search_text: 'Searching', propose_file: 'Preparing file', propose_directory: 'Preparing folder', propose_edit: 'Preparing edit', spawn_agent: 'Delegating to a helper' };
-export function TaskView({ task, showPanel, continueTask }) {
+export function TaskView({ task, continueTask, attempt, state, onResume }) {
   const runs = [...task.runs || [], task];
   return <div className="task-transcript">{runs.map((run, index) => {
-    const pending = run.proposals.filter(p => p.status === 'pending').length, helperCount = run.agents.filter(a => a.role !== 'primary').length, latest = index === runs.length - 1;
+    const pending = run.proposals.filter(p => p.status === 'pending').length, latest = index === runs.length - 1;
     return <React.Fragment key={run.runId || index}>
       <article className="user-entry"><span className="author">You <small>{task.project.name}</small></span><p>{run.goal}</p></article>
-      <article className="assistant-entry"><div className="author"><Robot/><strong>AirloBot</strong></div>
-        <button className="activity-summary" onClick={() => showPanel('activity')}><span className={'status-dot ' + run.status}/>{run.status === 'running' ? run.currentAction ? `${actionLabels[run.currentAction.tool] || 'Working'} ${run.currentAction.path}` : 'Inspecting your project…' : labels[run.status] || run.status}<ChevronRight size={14}/></button>
-        {run.error && <div className="notice error" role="status">{run.error}</div>}
-        {run.result && <RichText>{run.result}</RichText>}{run.status === 'needs_attention' && <div className="notice error">{run.completionIssue || 'Some tool actions did not succeed. Review the errors before continuing.'}<ul>{Object.entries(run.unresolvedErrors || {}).map(([key, value]) => <li key={key}>{key}: {value}</li>)}</ul></div>}
-        {pending > 0 && <p className="context-note">{pending} {pending === 1 ? 'change prepared' : 'changes prepared'}. Pending changes have not been written to your project. Open Review changes below to apply them.</p>}
-        {run.status === 'needs_input' && <p className="context-note">No file contents were read and no changes were prepared in this turn. Give a specific file or action to continue.</p>}
+      <article className="assistant-entry"><div className="author"><BotAvatar bot={state?.team?.bots.find(b => b.id === (task.botId || 'lead'))}/><strong>{state?.team?.bots.find(b => b.id === (task.botId || 'lead'))?.name || 'AirloBot'}</strong></div>
+        {run.status === 'running' && <div className="activity-summary" role="status"><span className="status-dot running"/>{run.currentAction ? `${actionLabels[run.currentAction.tool] || 'Working'} ${run.currentAction.path}` : 'Working on your project…'}</div>}
+        {run.error && !(pending && run.status === 'cancelled') && <div className="notice error" role="status">{run.error}</div>}
+        {run.result && !run.reviewPaused && <RichText>{run.result}</RichText>}{run.status === 'needs_attention' && <div className="notice error">{run.completionIssue || 'Some tool actions did not succeed. Review the errors before continuing.'}<ul>{Object.entries(run.unresolvedErrors || {}).map(([key, value]) => <li key={key}>{key}: {value}</li>)}</ul></div>}
+        {pending > 0 && <p className="approval-caption">Ready for your review · {pending} {pending === 1 ? 'change' : 'changes'}</p>}
+        {run.proposals.filter(p => p.status === 'pending').map(p => <section className="inline-change" key={p.id}>
+          <strong><FileText size={16}/> {p.path}</strong><p>{p.reason}</p>
+          {p.operation !== 'mkdir' && <details><summary>Preview changes</summary><ChangePreview before={p.before} after={p.after}/><details className="file-content"><summary>Full before and after</summary><h4>Before</h4><pre>{p.before ?? '(new file)'}</pre><h4>After</h4><pre>{p.after || '(empty file)'}</pre></details></details>}
+          <div className="proposal-actions"><button className="button primary" disabled={!attempt || !!state?.reviewing} onClick={() => attempt('apply', () => api.reviewChange({ taskId: task.id, proposalId: p.id, decision: 'apply' }))}>Apply</button><button className="button secondary" disabled={!attempt} onClick={() => attempt('reject', () => api.reviewChange({ taskId: task.id, proposalId: p.id, decision: 'reject' }))}>Reject</button></div>
+        </section>)}
+        {pending > 1 && attempt && <button className="button primary" onClick={() => attempt('apply-all', async () => { const r = await api.applyPending({ taskId: task.id }); if (r.failures.length) throw new Error(r.failures.join('\n')); })}>Apply all</button>}
+        {run.status === 'needs_input' && !run.result && <p className="context-note">AirloBot needs more information to continue. Specify a file or describe the next step.</p>}
         {!!Object.keys(run.filesRead || {}).length && <details className="sources"><summary>Read {Object.keys(run.filesRead).length} local {Object.keys(run.filesRead).length === 1 ? 'file' : 'files'}</summary>{Object.keys(run.filesRead).map(name => <code key={name}>{name}</code>)}</details>}
         {run.contextOmitted > 0 && <p className="context-note">{run.contextOmitted} earlier turns were left out of this reply’s context. Your saved history is still here.</p>}
+        {latest && run.events?.length > 0 && <details className="sources"><summary>Inspect run · {run.events.length} recorded steps</summary>
+          <p className="muted">Inspect a step or start a new task using it as context. Existing files stay unchanged.</p>
+          {run.events.map(e => <div key={e.id} className="recorded-step"><strong>{e.type}</strong> <small>{new Date(e.at).toLocaleTimeString()}</small><pre>{e.detail}</pre>
+            <button className="text-button" disabled={!!state?.activeTask || !!state?.activeChat} onClick={() => attempt('resume-step', async () => { await api.loadModel(state.settings.model); const id = await api.resumeRecorded({ taskId: task.id, eventId: e.id }); onResume?.(id); })}>Continue from this step</button>
+          </div>)}
+        </details>}
         <div className="result-actions">
-          {run.proposals.length > 0 && <button className={'button ' + (pending ? 'review-button' : 'secondary')} onClick={() => showPanel('changes')}><GitPullRequest size={16}/>{pending ? `Review ${pending} ${pending === 1 ? 'change' : 'changes'}` : 'View changes'}</button>}
-          {helperCount > 0 && <button className="text-button" onClick={() => showPanel('helpers')}><Users size={15}/>{helperCount} {helperCount === 1 ? 'helper' : 'helpers'}</button>}
           {latest && (['cancelled', 'interrupted', 'limited', 'failed', 'needs_attention'].includes(run.status) || (run.reviewPaused && !runs.some(r => r.proposals.some(p => p.status === 'pending')))) && <button className="text-button" onClick={continueTask}>Continue saved work</button>}
         </div>
       </article>
     </React.Fragment>;
   })}</div>;
-}
-
-export function TaskPanel({ task, tab, setTab, close, busy, state, attempt }) {
-  const runs = [...task.runs || [], task], proposals = runs.flatMap(r => r.proposals), agents = runs.flatMap(r => r.agents);
-  const running = Boolean(state.activeTask), sameTask = state.activeTask === task.id;
-  const lockReason = running ? (sameTask ? 'The agent is still preparing changes. Stop it to review the changes already prepared.' : 'Another project task is running. Stop it before applying these changes.') : state.reviewing ? 'A change is being saved. Please wait.' : busy ? 'Finishing the current action. Please wait.' : '';
-  const locked = Boolean(lockReason);
-  return <aside className="detail-panel" aria-label="Task details">
-    <header className="detail-head"><h2>Task details</h2><button className="icon-button" onClick={close} aria-label="Close task details"><X size={18}/></button></header>
-    <div className="tabs" aria-label="Task detail sections">{['changes', 'helpers', 'activity'].map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name[0].toUpperCase() + name.slice(1)}{name === 'changes' && proposals.length ? <span>{proposals.length}</span> : null}</button>)}</div>
-    <div className="detail-scroll">
-      {tab === 'changes' && <>{lockReason && <div className="notice review-lock" role="status" id="review-lock-reason"><p>{lockReason}</p>{running && <><p className="small muted">Stopping keeps your proposals and does not apply any files.</p><button className="button secondary" disabled={busy || state.reviewing} onClick={() => attempt('stop-review', () => api.stopTask(state.activeTask))}>{busy ? 'Stopping…' : sameTask ? 'Stop and review' : 'Stop running task'}</button></>}</div>}{!proposals.length && <p className="muted">No changes proposed.</p>}{proposals.map(proposal => <section className="proposal" key={proposal.id}>
-        <h3><FileText size={16}/>{proposal.path}</h3><span className={'proposal-state ' + proposal.status}>{proposal.status}</span><p>{proposal.reason}</p>
-        <p className="small muted">{proposal.operation === 'mkdir' ? 'Create folder and any missing parents' : proposal.operation === 'edit' ? 'Edit existing document' : proposal.before === null ? 'Create file' : 'Replace file'}</p>{proposal.operation !== 'mkdir' && <ChangePreview before={proposal.before} after={proposal.after}/>}
-        {proposal.operation !== 'mkdir' && <details className="file-content"><summary>Review full before and after</summary><h4>{proposal.before === null ? 'New file' : 'Before'}</h4><pre>{proposal.before ?? '(does not exist)'}</pre><h4>Proposed</h4><pre>{proposal.after || '(empty file)'}</pre></details>}
-        {proposal.error && <p className="notice error">{proposal.error}</p>}
-        {proposal.status === 'pending' && <><p className="small muted">{proposal.needsDirectory ? 'Apply the folder proposal first: ' + proposal.needsDirectory : 'Applies only inside ' + task.project.name + '.'}</p><div className="proposal-actions"><button className="button secondary" disabled={locked} title={lockReason || 'Reject this proposal'} aria-describedby={locked ? 'review-lock-reason' : undefined} onClick={() => attempt('reject', () => api.reviewChange({ taskId: task.id, proposalId: proposal.id, decision: 'reject' }))}><X size={14}/>Reject</button><button className="button primary" disabled={locked} title={lockReason || 'Apply this reviewed change'} aria-describedby={locked ? 'review-lock-reason' : undefined} onClick={() => attempt('apply', () => api.reviewChange({ taskId: task.id, proposalId: proposal.id, decision: 'apply' }))}><Check size={14}/>Apply change</button></div></>}{proposal.status === 'applied' && <button className="button secondary" disabled={locked} title={lockReason || 'Undo this change'} onClick={() => attempt('undo', () => api.reviewChange({ taskId: task.id, proposalId: proposal.id, decision: 'undo' }))}>Undo this change</button>}
-      </section>)}</>}
-      {tab === 'helpers' && <><p className="small muted">One local model. Helpers run one at a time and can only read project files.</p>{agents.map(agent => <details className="helper" key={agent.id}><summary><Bot size={18}/><span>{agent.name}<small>{agent.status === 'waiting' ? 'Waiting for helper' : agent.status}</small></span></summary><p>{agent.goal}</p>{agent.error && <p className="notice error">{agent.error}</p>}{agent.result && <RichText>{agent.result}</RichText>}</details>)}</>}
-      {tab === 'activity' && <><p className="small muted">{task.budget ? `${task.turns}${task.budget.maxTurns === -1 ? ' model turns · No turn cap' : `/${task.budget.maxTurns} model turns`} · ${task.budget.maxMinutes === -1 ? 'No time limit' : task.budget.maxMinutes + '-minute limit'}` : 'Historical task · Original work budget'} · {task.steps} actions · Up to 2 helpers</p>{task.eventsOmitted > 0 && <p className="small muted">Showing the latest 500 events. {task.eventsOmitted} older events were discarded to bound local storage.</p>}{runs.flatMap(r => r.events).map(event => <details className="event" key={event.id}><summary><span>{event.agent}<strong>{event.type.replaceAll('_', ' ')}</strong></span><time>{new Date(event.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></summary><pre>{event.detail}</pre></details>)}{!task.events.length && <p className="muted">Waiting for the first activity.</p>}</>}
-    </div>
-  </aside>;
 }
