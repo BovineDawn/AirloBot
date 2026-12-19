@@ -73,6 +73,12 @@ All screenshots use synthetic content and the production renderer. No saved conv
 | --- | --- |
 | ![Local comparison tools](docs/media/bot-workshop.png) | ![Local model library](docs/media/library-light.png) |
 
+| Model discovery | Download chooser |
+| --- | --- |
+| ![Model search with sample memory guidance](docs/media/library-search.png) | ![GGUF version chooser with estimated memory fit](docs/media/library-downloads.png) |
+
+![Models and hardware settings with a synthetic device snapshot](docs/media/settings-models.png)
+
 ![Liquid Glass appearance settings](docs/media/appearance-glass.png)
 
 ## Privacy

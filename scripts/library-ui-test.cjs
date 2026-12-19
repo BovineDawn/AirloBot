@@ -8,7 +8,7 @@ let win, state, status; const calls = [], errors = [], remote = [], GiB = 1024 *
 const delay = ms => new Promise(r => setTimeout(r, ms));
 const js = async source => { try { return await win.webContents.executeJavaScript(source); } catch (error) { console.error('Renderer check:', source, errors); throw error; } };
 const emit = () => win.webContents.send('ui-event', { type: 'state', state });
-async function click(text) { await js(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)}&&b.getBoundingClientRect().width);if(!b)throw Error('Missing button: '+${JSON.stringify(text)});b.click()})()`); await delay(100); }
+async function click(text) { await js(`(()=>{const all=[...document.querySelectorAll('button')].filter(b=>b.getBoundingClientRect().width);const b=all.find(b=>b.textContent.trim()===${JSON.stringify(text)})||all.find(b=>b.title===${JSON.stringify(text)}||b.getAttribute('aria-label')===${JSON.stringify(text)});if(!b)throw Error('Missing button: '+${JSON.stringify(text)});b.click()})()`); await delay(100); }
 async function input(selector, value) { await js(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}))})()`); await delay(60); }
 async function shot(name) { win.webContents.invalidate(); await js('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))'); await delay(180); await fs.writeFile(path.join(out, name + '.png'), (await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG()); }
 const memory = { architecture: 'llama', context: 32768, layers: 32, embedding: 4096, heads: 32, kvHeads: 8 };
@@ -36,7 +36,7 @@ ipcMain.handle('library-fixture', async (_e, method, arg) => {
 app.whenReady().then(async () => {
   await fs.mkdir(out, { recursive: true });
   const { DEFAULT_SETTINGS } = await import(require('node:url').pathToFileURL(path.join(root, 'electron/core.mjs')).href);
-  state = { settings: { ...DEFAULT_SETTINGS, offline: false, contextTokens: 8192 }, workspace: { selected: 'new:chat', sidebarCollapsed: false, drafts: {} }, project: null, tasks: [], conversations: [], downloads: [], activeChat: null, activeTask: null, dataDir: 'Local fixture storage', hardwareProfile: null };
+  state = { team: { bots: [{id:'lead',name:'AirloBot',instructions:'Coordinate local work.'}], memories:[], workflows:[], schedules:[], prompts:[] }, settings: { ...DEFAULT_SETTINGS, offline: false, contextTokens: 8192 }, workspace: { selected: 'new:chat', sidebarCollapsed: false, drafts: {} }, project: null, tasks: [], conversations: [], downloads: [], activeChat: null, activeTask: null, dataDir: 'Local fixture storage', hardwareProfile: null };
   status = { connected: false, models: [], loaded: [] };
   const methods = ['snapshot','status','settings','workspace','scanHardware','forgetHardware','modelFiles','previewModel','startDownload','searchModels'];
   await fs.writeFile(path.join(out,'preload.cjs'), `const{contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('airlo',{...Object.fromEntries(${JSON.stringify(methods)}.map(m=>[m,arg=>ipcRenderer.invoke('library-fixture',m,arg)])),subscribe:fn=>{const f=(_e,v)=>fn(v);ipcRenderer.on('ui-event',f);return()=>ipcRenderer.removeListener('ui-event',f)}});`);
@@ -110,7 +110,10 @@ app.whenReady().then(async () => {
     }
     await shot('settings-' + theme);
   }
-  await click('Models & hardware'); await shot('settings-models-glass');
+  await click('Models & hardware');
+  await js('document.querySelector(".hardware-opt-in input").click()'); await delay(100);
+  if (state.hardwareProfile) await click('Refresh scan'); else await click('Scan now');
+  await delay(120); await shot('settings-models-glass');
   win.setContentSize(1000,900); await delay(100); await shot('settings-narrow');
   assert.equal(await js('document.documentElement.scrollWidth <= innerWidth'),true);
   assert.deepEqual(errors,[]); assert.deepEqual(remote,[]);
