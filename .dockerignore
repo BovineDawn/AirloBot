@@ -1,0 +1,36 @@
+# Allow only source and public build inputs into the image.
+*
+!package.json
+!package-lock.json
+!index.html
+!vite.config.js
+!src/
+!src/**
+!electron/
+!electron/**
+!shared/
+!shared/**
+!test/
+!test/**
+!scripts/
+!scripts/**
+!assets/
+!assets/**
+!.gitignore
+# Private material is excluded even within an allowed directory.
+**/.env*
+**/data
+**/node_modules
+**/state.json
+**/user-data
+**/models
+**/*.gguf
+**/*.safetensors
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.p12
+**/*.sqlite*
+**/*.db
+**/.git
+**/*.log

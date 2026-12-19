@@ -30,10 +30,11 @@ if (primaryInstance) app.whenReady().then(async () => {
   await service.init();
   console.log('AirloBot local state ready');
   const methods = {
+    teamUpdate: arg => service.teamUpdate(arg), improvePrompt: arg => service.improvePrompt(arg), cancelPrompt: () => service.cancelPrompt(), compareLab: arg => service.compareLab(arg), cancelLab: () => service.cancelLab(), resumeRecorded: arg => service.resumeRecorded(arg), runWorkflow: id => service.runWorkflow(id), addConversationBot: arg => service.addConversationBot(arg),
     snapshot: () => service.snapshot(), status: () => service.status(), startRuntime: () => service.startRuntime(),
     scanHardware: () => service.scanHardware(), forgetHardware: () => service.forgetHardware(), previewModel: arg => service.previewModel(arg), inspectLocalModel: arg => service.inspectLocalModel(arg),
     settings: arg => service.settings(arg), workspace: arg => service.workspace(arg), loadModel: arg => service.loadModel(arg), unloadModel: arg => service.unloadModel(arg),
-    newConversation: () => service.newConversation(), deleteConversation: arg => service.deleteConversation(arg),
+    newConversation: arg => service.newConversation(arg), deleteConversation: arg => service.deleteConversation(arg),
     send: arg => service.send(arg), stopChat: () => service.stopChat(), searchModels: arg => service.searchModels(arg),
     modelFiles: arg => service.modelFiles(arg), startDownload: arg => service.startDownload(arg),
     resumeDownload: arg => service.resumeDownload(arg), pauseDownload: arg => service.pauseDownload(arg), retryImport: arg => service.retryImport(arg),
@@ -43,7 +44,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       if (result.canceled) return null;
       return service.selectProject(result.filePaths[0]);
     },
-    startTask: arg => service.startTask(arg), stopTask: arg => service.stopTask(arg), deleteTask: arg => service.deleteTask(arg), reviewChange: arg => service.reviewChange(arg),
+    startTask: arg => service.startTask(arg), stopTask: arg => service.stopTask(arg), deleteTask: arg => service.deleteTask(arg), reviewChange: arg => service.reviewChange(arg), applyPending: arg => service.applyPending(arg),
     projectFiles: arg => service.projectFiles(arg), projectRead: arg => service.projectRead(arg),
     importModel: async () => {
       const result = await dialog.showOpenDialog(win, { title: 'Add a local GGUF model', properties: ['openFile'], filters: [{ name: 'GGUF models', extensions: ['gguf'] }] });

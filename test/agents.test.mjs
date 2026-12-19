@@ -20,6 +20,31 @@ async function fixture(t, options = {}) {
 const call = (name, args, id = 'c1') => ({ choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: null, tool_calls: [{ id, type: 'function', function: { name, arguments: typeof args === 'string' ? args : JSON.stringify(args) } }] } }] });
 const answer = content => ({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content } }] });
 
+test('folder questions report actual selected root and entries without relying on model guesses', async t => {
+  const { service, project } = await fixture(t, { agentRequest: async () => { throw new Error('Model should not be needed for an inventory'); } });
+  const id = await service.startTask({ goal: 'What folder are we in and what files are here?' });
+  await service.agentPromise;
+  const task = service.state.tasks.find(t => t.id === id);
+  assert.ok(task.result.includes(project));
+  assert.ok(task.result.includes('sum.js'));
+  assert.ok(task.result.includes('README.txt'));
+  assert.equal(task.status, 'completed');
+});
+
+test('apply all creates folders before files and preserves conflicting proposals', async t => {
+  const { service, files, project } = await fixture(t);
+  const task = makeTask('Create a project', service.state.project, ''); task.status = 'awaiting_review';
+  task.proposals.push(await files.prepareDirectory('folder', 'Create folder'));
+  task.proposals.push(await files.prepare('folder/main.py', 'print(1)', 'Create source', new Map(), task.proposals));
+  task.proposals.push(await files.prepare('other.txt', 'new', 'Create text', new Map()));
+  await fs.writeFile(path.join(project, 'other.txt'), 'external'); service.state.tasks.push(task);
+  const result = await service.applyPending({ taskId: task.id });
+  assert.equal(result.failures.length, 1);
+  assert.equal(await fs.readFile(path.join(project, 'folder/main.py'), 'utf8'), 'print(1)');
+  assert.equal(await fs.readFile(path.join(project, 'other.txt'), 'utf8'), 'external');
+  assert.equal(task.proposals[2].status, 'pending');
+});
+
 test('project tools confine paths, skip secrets and reject links/binary/oversized text', async t => {
   const { root, project, files } = await fixture(t);
   for (const value of ['../escape', '/etc/passwd', 'C:\\secret.txt', 'file.txt:stream', '.git/config', '.env.local', '.ssh/key', 'a/../b', 'a/.. /b', 'NUL.txt']) assert.throws(() => projectPath(value));
@@ -119,11 +144,9 @@ test('Stop waits for cancellation to finish, then proposals can be approved with
   const id=await service.startTask({goal:'Create new.txt.'});await started;
   const proposal=service.state.tasks[0].proposals[0];let settled=false;
   const stopping=service.stopTask(id).then(snapshot=>{settled=true;return snapshot;});
-  await assert.rejects(service.reviewChange({taskId:id,proposalId:proposal.id,decision:'apply'}),/Wait/);
+  const applying=service.reviewChange({taskId:id,proposalId:proposal.id,decision:'apply'});
   assert.equal(settled,false);assert.equal(service.snapshot().activeTask,id);
-  release();assert.equal((await stopping).activeTask,null);assert.equal(proposal.status,'pending');
-  await assert.rejects(fs.stat(path.join(project,'new.txt')),{code:'ENOENT'});
-  await service.reviewChange({taskId:id,proposalId:proposal.id,decision:'apply'});
+  release();assert.equal((await stopping).activeTask,null);await applying;
   assert.equal(await fs.readFile(path.join(project,'new.txt'),'utf8'),'Pending work');
   assert.equal((await service.stopTask(id)).activeTask,null,'Completion race is harmless');
 });
@@ -226,7 +249,7 @@ test('deleting recent tasks removes local history/drafts but never project files
   service.activeTask = { id: task.id, controller: new AbortController() }; await assert.rejects(service.deleteTask(task.id), /Stop/); service.activeTask = null;
   service.reviewing = true; await assert.rejects(service.deleteTask(task.id), /review/); service.reviewing = false;
   await service.deleteTask(task.id);
-  assert.equal(service.state.tasks.length, 0); assert.equal(service.state.workspace.selected, 'new:task'); assert.deepEqual(service.state.workspace.drafts, {});
+  assert.equal(service.state.tasks.length, 0); assert.equal(service.state.workspace.selected, 'new:chat'); assert.deepEqual(service.state.workspace.drafts, {});
   assert.equal(await fs.readFile(path.join(project, 'kept.txt'), 'utf8'), 'Keep this file'); await assert.rejects(fs.stat(path.join(project, 'unwritten.txt')), { code: 'ENOENT' });
   const restored = new AirloService(service.dataDir); await restored.init(); assert.equal(restored.state.tasks.length, 0);
   await assert.rejects(service.deleteTask(task.id), /not found/);

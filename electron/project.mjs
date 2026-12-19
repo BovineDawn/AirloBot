@@ -6,12 +6,15 @@ import { createHash, randomUUID } from 'node:crypto';
 const excluded = new Set(['.git', '.hg', '.svn', 'node_modules', 'dist', 'release', 'data', '.codex', '.ssh', '.aws', '.azure', '.gnupg', '.venv', 'venv', '__pycache__', '.next', '.npmrc', '.pypirc', 'credentials', 'credentials.json']);
 export const digest = text => createHash('sha256').update(text).digest('hex');
 const within = (root, candidate) => candidate === root || candidate.startsWith(root + path.sep);
+const binaryExtension = /\.(exe|dll|sys|msi|pak|uasset|umap|bin|zip|7z|rar|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|webp|ico|mp[34]|wav|woff2?|ttf|pdb|lib|obj)$/i;
+const unreadable = message => Object.assign(new Error(message), { code: 'EUNREADABLE' });
 const textDestination = name => { if (/\.(docx?|xlsx?|pptx?|pdf|zip|png|jpe?g|gif|webp|ico|mp[34]|wav|exe|dll|bin|uasset|umap)$/i.test(name)) throw new Error('This format needs a dedicated document editor. Use a UTF-8 text, Markdown, or source file.'); };
 export function projectPath(value, allowRoot = false) {
   if (typeof value !== 'string' || value.length > 400) throw new Error('Use a short project-relative path.');
   const name = value.replaceAll('\\', '/');
   if (allowRoot && (name === '.' || name === '')) return '.';
   const parts = name.split('/');
+  if (parts.some(p => /\.asar$/i.test(p))) throw unreadable('Packaged Electron archives are excluded. Inspect the original source project instead.');
   if (parts.some(p => !p || p === '.' || p === '..' || /[<>:"|?*\x00-\x1f]/.test(p) || /[. ]$/.test(p) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(p))) throw new Error('Path must stay inside the selected project.');
   if (parts.some(p => excluded.has(p.toLowerCase()) || /^\.env($|\.)/i.test(p) || /\.(pem|key|pfx|p12|gguf)$/i.test(p))) throw new Error('This path is excluded from project tools.');
   return name;
@@ -47,18 +50,24 @@ export class ProjectFiles {
     const file = await this.resolve(relative);
     const initial = await fs.lstat(file);
     if (initial.isDirectory()) throw Object.assign(new Error('This path is a directory. Use list_files to see its contents.'), { code: 'EISDIR' });
-    if (!initial.isFile() || initial.size > 1048576) throw new Error('Only UTF-8 text files up to 1 MiB can be read. Word, PDF, and other binary formats need a text export.');
+    if (binaryExtension.test(relative)) throw unreadable('Binary or document format. Use a source file or text export instead.');
+    if (!initial.isFile() || initial.size > 1048576) throw unreadable('File exceeds the 1 MiB text limit. Use a smaller text export.');
     const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
     try {
       const stat = await handle.stat();
-      if (!stat.isFile() || stat.ino !== initial.ino || stat.dev !== initial.dev || stat.size > 1048576) throw new Error('File changed while opening. Try again.');
+      // Some Windows filesystems do not provide stable inode IDs. Compare IDs
+      // when available, and always check size and modification time.
+      const identityChanged = initial.ino && stat.ino && (stat.ino !== initial.ino || stat.dev !== initial.dev);
+      if (!stat.isFile() || identityChanged || stat.size !== initial.size || stat.mtimeMs !== initial.mtimeMs || stat.size > 1048576) throw unreadable('File changed while opening. Skip it and retry after the file is stable.');
       await this.resolve(relative);
       const buffer = Buffer.alloc(1048577);
       let length = 0;
       while (length < buffer.length) { const { bytesRead } = await handle.read(buffer, length, buffer.length - length, null); if (!bytesRead) break; length += bytesRead; }
       if (length > 1048576) throw new Error('File exceeds the text limit.');
-      const content = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length));
-      if (content.includes('\0')) throw new Error('Binary files are not supported.');
+      let content;
+      try { content = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length)); }
+      catch { throw unreadable('File is not valid UTF-8 text.'); }
+      if (content.includes('\0')) throw unreadable('Binary files are not supported.');
       return { content, hash: digest(content), mode: stat.mode };
     } finally { await handle.close(); }
   }
@@ -70,7 +79,7 @@ export class ProjectFiles {
       const name = base === '.' ? item.name : base + '/' + item.name;
       try { projectPath(name); } catch { excluded++; continue; }
       if (item.isSymbolicLink()) { excluded++; continue; }
-      if (item.isDirectory() || item.isFile()) entries.push({ path: name, type: item.isDirectory() ? 'directory' : 'file' });
+      if (item.isDirectory() || item.isFile()) entries.push({ path: name, type: item.isDirectory() ? 'directory' : 'file', ...(item.isFile() && binaryExtension.test(name) ? { readable: false } : {}) });
     }
     const next = cursor + 100 < entries.length ? cursor + 100 : null;
     return { directory: base, entries: entries.slice(cursor, cursor + 100), next_cursor: next, truncated: next !== null, total: entries.length, excluded,
