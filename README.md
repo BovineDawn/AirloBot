@@ -1,163 +1,94 @@
-<p align="center"><img src="assets/airlobot.png" alt="AirloBot robot" width="92"></p>
+<p align="center"><img src="assets/airlobot.png" alt="AirloBot robot" width="96"></p>
 <h1 align="center">AirloBot</h1>
-<p align="center"><strong>Your local AI workspace for chat, project work, and reusable bots.</strong></p>
-<p align="center">
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#workspace-guide">Workspace guide</a> ·
-  <a href="#docker">Docker</a> ·
-  <a href="#privacy">Privacy</a> ·
-  <a href="docs/USER_GUIDE.md">User guide</a>
-</p>
-<p align="center">
-  <a href="https://github.com/BovineDawn/AirloBot/actions/workflows/ci.yml"><img src="https://github.com/BovineDawn/AirloBot/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
-  <img src="https://img.shields.io/badge/desktop-Windows-0078D4?logo=windows" alt="Windows desktop">
-  <img src="https://img.shields.io/badge/inference-local-329b68" alt="Local inference">
-</p>
+<p align="center"><strong>A private desktop workspace for local AI bots and project work.</strong></p>
+<p align="center"><a href="#get-started">Get started</a> · <a href="#the-workspace">Workspace</a> · <a href="#screenshots">Screenshots</a> · <a href="#privacy">Privacy</a> · <a href="docs/USER_GUIDE.md">User guide</a></p>
+<p align="center"><a href="https://github.com/BovineDawn/AirloBot/actions/workflows/ci.yml"><img src="https://github.com/BovineDawn/AirloBot/actions/workflows/ci.yml/badge.svg" alt="CI"></a> <img src="https://img.shields.io/badge/inference-local-329b68" alt="Local inference"> <img src="https://img.shields.io/badge/source-Windows%20%7C%20macOS%20%7C%20Linux-68778a" alt="Supported source platforms"></p>
 
-![AirloBot project workspace with a sample change ready for review](docs/media/workspace-glass.png)
+![AirloBot workspace with bot sidebar and a proposed project change](docs/media/workspace-glass.png)
 
-<p align="center"><sub>AirloBot workspace with synthetic example content.</sub></p>
+AirloBot brings local model chat, reusable bots, and reviewed project editing into one Electron desktop workspace. Select a GGUF model, create bots with their own instructions and appearance, and attach a folder when you want a bot to inspect or propose changes to project files.
 
-AirloBot runs a local llama.cpp engine alongside its Electron desktop app. Choose a GGUF model, create specialized bots, and give project tasks a folder to work in. Review proposed edits before they reach your files. No cloud inference account is required.
+The app manages a bundled **llama.cpp** inference runtime on your computer. It does not require LM Studio or a cloud inference account. The runtime is installed separately from source using a pinned, checksum-verified release. Models are not included.
 
-## Features
+## The workspace
 
-| Tool | What you can do |
-| --- | --- |
-| Local chat | Keep conversations organized under their assigned bots. |
-| Project work | Inspect files, delegate read-only research, and review, apply, reject, or undo proposed edits. |
-| Prompt Assistant | Improve a draft with the active model and reuse saved templates. |
-| Bot Workshop | Compare bot instructions on the same prompt. |
-| Model Arena | Compare installed models using response time, token speed, and process memory where available. |
-| Flight Recorder | Inspect recorded steps and start a follow-up from a selected step. |
-| Model library | Register GGUF files or download public Hugging Face models with verification and optional hardware guidance. |
-| Appearance | Choose Light, Dark, or Liquid Glass and adjust accessibility settings. |
+### Bots and conversations
 
-## Workspace guide
+- Browse conversations and project tasks under the bot that owns them. Collapse the sidebar for compact shortcuts to bot creation, search, workspace tools, models, and settings.
+- Create a bot with a name, instructions, color, and icon. Generate suggested instructions locally or write your own. Edit bot details from the centered bot menu and remove custom bots with confirmation.
+- Invite another bot to a conversation and use `@Name` to request its reply. Delete saved conversations or tasks from their history controls.
+- Follow streaming replies automatically and jump back to the latest text when reading earlier messages.
 
-### Navigation and bots
+### Project editing
 
-- The left sidebar groups saved conversations and project tasks under the bot that owns them. Collapse it to use the compact action rail.
-- Use **+** to create a bot, **Search** to find bots and conversations, and **Apps** to open workspace tools. The rail also links to the model library and settings.
-- Give a bot a name, instructions, an icon, and a color. The bot editor can improve instructions with the active local model. Open bot details to edit it or remove a custom bot. Removing a bot keeps its saved work available under AirloBot.
-- Open a saved conversation to continue it with its assigned bot. Delete a saved chat or task through its history controls. Deleting a task keeps project files and previously applied changes.
+Attach a project folder to let a task list directories, read text files, search, and prepare file or folder changes. Helpers can investigate read-only. Review the changed lines or expand the full before-and-after view, then choose **Apply**, **Reject**, or **Apply all**. Follow-ups remain in the task conversation.
 
-### Chat and project work
-
-- Use the composer for local chat. Attach a project folder when the model needs to inspect or change files. Project tasks stay in their conversation as you follow up.
-- Project tools can read text files, list folders, and prepare file or directory changes within the selected project. Review each proposal with **Apply** or **Reject**, or use **Apply all** for multiple pending changes. Review can pause the task until changes are resolved.
-- The task record shows tool activity and proposals. **Flight Recorder** lets you inspect recorded steps and continue from a selected step. Continuing creates a follow-up task; it does not roll back files.
-- The local agent can delegate read-only investigation to helpers. Tool support and reliability depend on the selected model. Always inspect proposed changes before applying them.
+Use **Inspect run** to review recorded steps and start a new task from a selected step. Existing files are not rewound. Task turn and time limits are configurable, including unlimited options. Repeated unchanged tool calls can still stop a run.
 
 ### Prompt tools
 
-- The gold sparkle in the composer opens **Prompt Assistant**. Choose Polish, Add detail, Project task, or Bot instructions. Generate a suggestion locally, edit it, and insert it into the composer when ready.
-- **Prompt Library** saves reusable prompts on the device. Favorite or delete entries, and fill named fields such as `{language}` before inserting a template.
+The gold sparkle in the composer opens **Prompt Assistant**. Choose Polish, Add detail, Project task, or Bot instructions, generate a suggestion with the selected local model, and edit it before inserting it. **Prompt Library** stores reusable templates, favorites, and named fields such as `{language}`.
 
 ### Apps and workspace
 
-- **Team & workspace** manages bots, saved preferences, reusable workflows, schedules, and outputs. Saved preferences are included in project tasks. Workflows run against the selected project.
-- Schedules run while AirloBot is open with a project and model loaded. Pause or remove a schedule from the workspace panel.
-- **Bot Workshop** compares two to four bots on the same task. **Model Arena** compares installed models. Runs are sequential and local, with response time, token speed, and process memory shown when available. These comparisons cannot edit project files.
+**Team & workspace** collects bots, saved preferences, workflows, schedules, and outputs. Workflows use the selected project. Schedules run while AirloBot is open with a project and model loaded.
+
+**Bot Workshop** compares two to four bots on one task. **Model Arena** compares installed models. Runs execute sequentially on the device and show response time, token speed, and process memory when available. Comparisons cannot edit project files.
 
 ### Models and settings
 
-- Register a local GGUF file or opt in to public Hugging Face downloads. The library shows available file sizes, popularity, and update dates where supplied by Hugging Face.
-- Optional device scanning provides local hardware guidance for model compatibility. Results are estimates and depend on context size and runtime memory use.
-- Settings group appearance, model, and privacy controls. Light, Dark, and Liquid Glass themes are available. Offline mode controls access to online library features.
+Register a local GGUF file or enable online library access to browse public Hugging Face downloads. Available metrics include file size, popularity, and update date. Optional hardware scanning stays local and provides estimated compatibility guidance.
 
-## Quick start
+Settings have separate panels for responses, project tasks, models and hardware, privacy, and appearance. Configure context size, acceleration, response limits, Light, Dark, or Liquid Glass, and reduced motion or transparency.
 
-The desktop source supports Windows x64, macOS (Apple silicon and Intel), and Linux (x64 and ARM64). Build with [Git](https://git-scm.com/downloads) and [Node.js 22.12+](https://nodejs.org/en/download). CI uses Node 22.23.4.
+## Get started
 
-```powershell
+Install Git and Node.js 22.12 or newer, then clone the repository.
+
+```sh
 git clone https://github.com/BovineDawn/AirloBot.git
 cd AirloBot
 npm ci
-npx --no-install install-electron
 npm run runtime:install
 npm run build
-& ".\Start AirloBot.cmd"
 ```
 
-On macOS or Linux, use the following commands from the cloned repository. Linux needs the system libraries required by Electron and a desktop session. The runtime installer also requires `tar`.
+On Windows x64, run `Start AirloBot.cmd`. On macOS or Linux, run `sh start-airlobot.sh`. Linux requires a desktop session, Electron system libraries, and `tar`. Runtime installation needs network access. macOS Apple silicon and Intel and Linux x64 and ARM64 build paths are provided. Native desktop packaging on these platforms still needs host validation.
 
-```sh
-npm ci
-npm run runtime:install
-npm run build
-sh start-airlobot.sh
-```
-
-To build a standalone package on the current platform and architecture, run `npm run package` after installing the runtime. Packages are written to `release/standalone`. macOS packages may require your own signing and notarization for distribution. Linux and macOS desktop packaging still needs testing on actual hosts.
-
-The runtime installation downloads a pinned, SHA-256-verified engine for the current platform. The source launchers keep settings and history in the checkout's ignored `data` directory.
-
-1. Open **Model library → Add local GGUF** to register a model you already have, or enable online library access in Settings to browse public downloads.
-2. Select **Use model**. The local-engine indicator turns green when it is ready.
-3. Create a bot with **+**, or choose a project folder and describe a task.
-4. Review the proposed changes in the conversation before applying them.
-
-Project tools work best with models that support reliable tool calling. Context and available memory limit response size.
-
-## Docker
-
-Docker provides a Linux environment for **source verification**. The desktop UI and bundled runtime installer currently target Windows. The container does not provide a desktop window or include models.
-
-```sh
-docker compose build
-docker compose run --rm verify
-```
-
-Or run the image directly
-
-```sh
-docker build -t airlobot-verify .
-docker run --rm --network none airlobot-verify
-```
-
-The verification command runs tests and builds the renderer without network access. Dependency installation requires network access during the image build. The Docker context excludes local app data, models, and credentials.
+Open **Model library**, add a local GGUF or enable online access to download one, and select **Use model**. The connection indicator turns green when the engine is ready. To package on the current platform, run `npm run package`. Output is in `release/standalone`. macOS distribution may require signing and notarization.
 
 ## Screenshots
 
-| Project review | Model library |
+All screenshots use synthetic content and the production renderer. No saved conversations, personal paths, or real hardware profiles are included. See [capture provenance](docs/media/README.md).
+
+| Project review | Prompt Assistant |
 | --- | --- |
-| ![Dark theme change review](docs/media/review-dark.png) | ![Model search with synthetic metrics](docs/media/library-search.png) |
+| ![Inline change review](docs/media/review-dark.png) | ![Prompt Assistant](docs/media/prompt-assistant.png) |
 
-<details>
-<summary>More interface previews</summary>
+| Create a bot | Team workspace |
+| --- | --- |
+| ![Bot editor with color and icon choices](docs/media/bot-creator.png) | ![Team workspace](docs/media/team-workspace.png) |
 
-![Model download chooser](docs/media/library-downloads.png)
-![Light theme library](docs/media/library-light.png)
-![Appearance settings](docs/media/appearance-glass.png)
-![Model settings](docs/media/settings-models.png)
+| Bot Workshop and Model Arena | Model library |
+| --- | --- |
+| ![Local comparison tools](docs/media/bot-workshop.png) | ![Local model library](docs/media/library-light.png) |
 
-Screenshots use synthetic example content. See [image provenance](docs/media/README.md).
-
-</details>
+![Liquid Glass appearance settings](docs/media/appearance-glass.png)
 
 ## Privacy
 
-- Prompts and project context go to the app's authenticated loopback engine.
-- Hugging Face requests occur when online model-library features are enabled and used. Offline mode is on by default for new installs.
-- Project tools are restricted to the selected folder. File changes require review.
-- Saved conversations and settings are local and unencrypted. Keep the ignored `data` folder private.
-- Model weights and runtime files are excluded from Git. Publishing checks scan tracked files for recognized private data.
+Inference requests stay on the local authenticated loopback server. Project tools are restricted to the selected folder, exclude credential files and links, and require review before applying changes. Hugging Face is contacted when online library features are enabled and used. Offline mode blocks those features.
+
+Conversations and settings are stored locally without app-level encryption. Keep the data directory private. Models, runtime binaries, and local data are excluded from Git. Publishing checks scan tracked objects for recognized private paths and credentials. See [Security](SECURITY.md).
 
 ## Development
 
 ```sh
-npm ci
 npm test
 npm run build
 npm run privacy:check
 ```
 
-See [Contributing](CONTRIBUTING.txt) for branch and test practices and the [user guide](docs/USER_GUIDE.md) for troubleshooting. CI verifies source builds on Windows, macOS, and Linux. Standalone desktop packages require platform-specific validation.
-
-## Feedback
-
-[Open an issue](https://github.com/BovineDawn/AirloBot/issues) with your version, steps to reproduce, and a minimal example with private details removed.
+Docker provides a Linux source verification environment. Run `docker compose build` and `docker compose run --rm verify`. The container does not include a desktop window or models. See [Contributing](CONTRIBUTING.txt) for development practices and [issues](https://github.com/BovineDawn/AirloBot/issues) for feedback.
 
 **License** — A project license has not been selected. Dependencies and model weights retain their respective licenses.

@@ -1,30 +1,16 @@
-# Product image provenance
+# Screenshot provenance
 
-These nine PNGs show the unmodified AirloBot 0.8.2 production renderer with fixed synthetic content. Conversation text, task results, project paths, hardware descriptions, model inventory, popularity counts, dates, and connection status are demo fixtures. They do not claim a live model interaction or expose a user's saved state.
+The README images capture the current production renderer using synthetic bots, conversations, project changes, and model inventory. Connection indicators are simulated. The capture does not load a model, read the user's data directory, or contact external services.
 
 | Image | View |
 | --- | --- |
-| `workspace-glass.png` | Sample project conversation awaiting review in Liquid Glass. |
-| `review-dark.png` | Sample file-change review in Dark. |
-| `review-in-progress.png` | Approval lock explanation and Stop and review while a sample task is running. |
-| `chat-follow-scroll.png` | Jump to latest while reading earlier text in a sample streaming chat. |
-| `library-light.png` | Example local-model inventory in Light. |
-| `appearance-glass.png` | Appearance options and accessibility controls. |
-| `library-downloads.png` | Download chooser and estimated memory fit using synthetic hardware. |
-| `library-search.png` | Search metrics, per-file size range, and checked memory guidance. |
-| `settings-models.png` | Category panels, local engine controls, and optional hardware guidance. |
+| `workspace-glass.png` | Bot sidebar and project workspace in Liquid Glass |
+| `review-dark.png` | Expanded inline change preview in Dark |
+| `prompt-assistant.png` | Prompt Assistant with a sample draft |
+| `bot-creator.png` | Bot editor with icon and color choices |
+| `team-workspace.png` | Team and workspace panel |
+| `bot-workshop.png` | Bot Workshop and Model Arena controls |
+| `library-light.png` | Local model library in Light |
+| `appearance-glass.png` | Appearance settings and Liquid Glass controls |
 
-Recreate from the repository root:
-
-```powershell
-npm run build
-npx --no-install electron scripts/capture-readme.cjs
-npx --no-install electron scripts/library-ui-test.cjs
-Copy-Item test-results/library-ui/chooser-dark.png docs/media/library-downloads.png
-Copy-Item test-results/library-ui/search-dark.png docs/media/library-search.png
-Copy-Item test-results/library-ui/settings-models-glass.png docs/media/settings-models.png
-```
-
-The capture process uses its own ignored test profile, reads only the built app assets, and blocks every external network request. It does not read `data`, start an inference engine, or perform project file changes. No screenshot is taken from the user's running desktop app.
-
-Before publishing regenerated images, inspect all nine for layout and unintended content. Do not replace these images with real chats, hardware profiles, local file paths, credentials, or personal project screenshots. Other private captures remain ignored by Git.
+Recreate from the repository root on Windows with `npm run build` followed by `npx --no-install electron scripts/capture-readme.cjs`. The capture uses an isolated profile under the ignored `test-results` directory and blocks external requests. Inspect the images before publishing. Avoid using real chats, local paths, hardware profiles, or credentials in fixtures.
